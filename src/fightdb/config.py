@@ -4,6 +4,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 FIGHT_CANON_REPO = "Jadevit/fight-canon-db"
@@ -48,6 +49,17 @@ class Settings(BaseSettings):
     data_release_url: str = ""
 
     app_password: str = ""
+    # Expert picks (owner only): files exported by the owner's n8n to a private GitHub repo.
+    # Set the repo ("owner/name") and a read-only fine-grained token, or a local copy's folder.
+    expert_picks_repo: str = ""
+    expert_picks_token: str = ""
+    expert_picks_dir: Path | None = None
+
+    @field_validator("expert_picks_dir", mode="before")
+    @classmethod
+    def _blank_is_unset(cls, value: object) -> object:
+        return None if value == "" else value
+
     discord_webhook_url: str = ""
 
 
