@@ -82,3 +82,36 @@ def test_latest_release_tag_from_redirect():
     assert http.release_asset_url("o/r", "x.db") == (
         "https://github.com/o/r/releases/latest/download/x.db"
     )
+
+
+def test_github_helpers_send_the_token_and_read_raw_json():
+    seen = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        seen.append(req)
+        if req.url.path.endswith("/contents/events"):
+            return httpx.Response(
+                200,
+                json=[{"name": "2030-03-02_a.json", "type": "file"}, {"name": "x", "type": "dir"}],
+            )
+        return httpx.Response(200, json={"schema_version": 1})
+
+    with _client(handler) as c:
+        names = http.github_dir_names(c, "owner/private", "events", "tok123")
+        body = http.github_file_json(c, "owner/private", "events/2030-03-02_a.json", "tok123")
+    assert names == ["2030-03-02_a.json"]
+    assert body == {"schema_version": 1}
+    assert all(r.headers["authorization"] == "Bearer tok123" for r in seen)
+    assert seen[1].headers["accept"] == "application/vnd.github.raw"
+
+
+def test_github_auth_failure_is_not_retried():
+    calls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req)
+        return httpx.Response(401, json={"message": "Bad credentials"})
+
+    with _client(handler) as c, pytest.raises(httpx.HTTPStatusError):
+        http.github_dir_names(c, "owner/private", "events", "bad")
+    assert len(calls) == 1

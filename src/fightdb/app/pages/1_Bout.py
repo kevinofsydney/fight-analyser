@@ -22,6 +22,7 @@ from fightdb.app import (
     bet_recs,
     components,
     data,
+    expert_picks_view,
     explain,
     fight_projection,
     hypothesis_view,
@@ -358,6 +359,11 @@ if a.status == "completed":
                     f"({float(outcomes.loc[outcomes['key'] == actual, 'p'].iloc[0]):.0%})."
                 )
 
+
+# --- Expert picks (owner only; hidden unless configured) ---------------------------------------
+expert_picks_view.render(
+    str(a.fighter_name), str(b.fighter_name), pd.Timestamp(a.event_date).date()
+)
 
 # --- Betting ---
 
