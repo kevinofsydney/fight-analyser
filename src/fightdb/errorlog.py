@@ -69,7 +69,7 @@ def bind(**fields: Any) -> None:
 
 def _secret_values() -> list[str]:
     s = get_settings()
-    values = [s.app_password, s.discord_webhook_url]
+    values = [s.app_password, s.discord_webhook_url, s.expert_picks_token]
     values += [os.environ.get(k, "") for k in ("CLOUDFLARE_TUNNEL_TOKEN", "ODDS_API_KEY")]
     return [v for v in values if v and len(v) >= 4]
 

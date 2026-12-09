@@ -144,6 +144,9 @@ The Bout page links to the Daily refresh workflow: choose **Run workflow** there
    ```toml
    DATA_RELEASE_URL = "https://github.com/kevinofsydney/fight-analyser/releases/download/data-latest/fightdb.duckdb"
    # APP_PASSWORD = "optional-shared-password"
+   # Expert picks on the Bout page (owner only; see NEXT_TASKS.md, M23):
+   # EXPERT_PICKS_REPO = "owner/private-repo"
+   # EXPERT_PICKS_TOKEN = "fine-grained token: that repo only, Contents read-only"
    ```
 5. **Deploy.** You'll get a `*.streamlit.app` URL. (This project's app: https://fight-analyser.streamlit.app/.)
 

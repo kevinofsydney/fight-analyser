@@ -368,3 +368,12 @@ Owner idea 2026-11-20. (1) Home advantage and travel: distance from the fighter'
 ## Registered, not run: damage (F9)
 
 Owner idea 2026-11-20, kept for later. How hurt a fighter has been, as opposed to how often they fight (M19): recent and career strikes and knockdowns absorbed, KO losses, and short turnarounds after a KO loss, against the model and the closing line, then as walk-forward inputs. The `wear_*` snapshot columns already exist. **Blocker:** AGENTS.md excludes evaluating fight-wear features for the model until the owner lifts it.
+
+## Expert picks on the Bout page on 2026-12-10 (M23)
+
+The owner's UFC n8n (homelab) extracts YouTube pickers' picks and summaries of what they said. Its workflow `svc.export_expert_picks` writes one JSON file per event to a **private** GitHub repository every 30 minutes, committing only when something changed. The Bout page shows them in **What the cappers are saying**: how many pickers take each fighter, then one expandable block per picker with the pick, confidence (1–10), the reasons, what they said about each fighter, how they see the fight going, other tips, and a link to the video. Once a card is graded, each block shows whether the pick was right.
+
+- Owner only: hidden from visitors when `APP_PASSWORD` is set, and hidden everywhere until `EXPERT_PICKS_REPO` and `EXPERT_PICKS_TOKEN` (or `EXPERT_PICKS_DIR`) are set. The summaries never enter the public database release.
+- Matching: event files within two days of the bout's date, then the bout by fighter names (`identity.same_matchup`). Fighter contexts follow the page's fighter order.
+- Format: `src/fightdb/sources/expert_picks.py` (schema_version 1). Read through the GitHub API with a fine-grained, read-only token, cached for 10 minutes.
+- Next: rate each channel on earlier cards only, then test a "model + experts" layer out of sample before showing any blended number.
