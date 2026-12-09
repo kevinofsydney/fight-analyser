@@ -143,7 +143,7 @@ The Bout page links to the Daily refresh workflow: choose **Run workflow** there
 4. **Advanced settings → Secrets** (TOML format; this is stored by Streamlit, not in git):
    ```toml
    DATA_RELEASE_URL = "https://github.com/kevinofsydney/fight-analyser/releases/download/data-latest/fightdb.duckdb"
-   # APP_PASSWORD = "optional-shared-password"
+   # APP_PASSWORD = "optional-owner-password"  # locks betting tools, picks, SQL and Status; analysis pages stay public
    # Expert picks on the Bout page (owner only; see NEXT_TASKS.md, M23):
    # EXPERT_PICKS_REPO = "owner/private-repo"
    # EXPERT_PICKS_TOKEN = "fine-grained token: that repo only, Contents read-only"
