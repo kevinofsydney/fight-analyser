@@ -22,6 +22,7 @@ import httpx
 from fightdb import errorlog, notify
 from fightdb.config import Settings
 from fightdb.db.conn import init_db
+from fightdb.decisions import predict as decisions
 from fightdb.pipeline import backfill, build, odds, quality, upcoming, weight_misses
 from fightdb.sources import espn, http, odds_api, wikipedia
 from fightdb.sources.models import UpcomingEvent
@@ -45,6 +46,7 @@ def run_refresh(
     today: date | None = None,
     train_models: bool = True,
     check_wikipedia: Callable[[httpx.Client, date], list[wikipedia.WikiEvent]] | None = None,
+    decide: Callable[[dict[str, Any]], dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     today = today or datetime.now(UTC).date()
     db_path = Path(settings.db_path)
@@ -123,6 +125,8 @@ def run_refresh(
                 failures = quality.check_quality(con, before, settings)
                 if failures:
                     raise RuntimeError("data quality: " + "; ".join(failures))
+                if cards and settings.openrouter_api_key:
+                    _predict_decisions(con, client, settings, today, report, decide)
                 max_date = con.execute(
                     "SELECT max(date) FROM events WHERE status = 'completed'"
                 ).fetchone()[0]  # type: ignore[index]
@@ -147,6 +151,32 @@ def run_refresh(
     if report.get("card_changes"):
         notify.notify_card_changes(settings.discord_webhook_url, report["card_changes"])
     return report
+
+
+def _predict_decisions(
+    con: duckdb.DuckDBPyConnection,
+    client: httpx.Client,
+    settings: Settings,
+    today: date,
+    report: dict[str, Any],
+    decide: Callable[[dict[str, Any]], dict[str, Any]] | None,
+) -> None:
+    """Decision-model answers for the next two weeks' bouts. A failure costs only the answers."""
+    key = settings.openrouter_api_key
+    call = decide or (lambda body: http.openrouter_decision(client, key, body))
+    try:
+        res = decisions.predict_upcoming(con, call, settings.decisions_refresh_budget, today)
+    except Exception as exc:  # noqa: BLE001 - decision models are optional
+        log.exception("decision models failed")
+        report["warnings"].append(f"decision models failed: {type(exc).__name__}")
+        return
+    report["counts"].update(res.as_counts())
+    if res.errors:
+        report["warnings"].append(f"decision models: {len(res.errors)} requests failed")
+    if res.skipped_for_budget:
+        report["warnings"].append(
+            f"decision models: budget reached, {res.skipped_for_budget} requests left for later"
+        )
 
 
 def _wikipedia_fallback(

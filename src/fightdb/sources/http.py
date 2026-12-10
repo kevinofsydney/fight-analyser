@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import json
 import logging
+import time
 from pathlib import Path
 from typing import Any
 
 import httpx
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
-from fightdb.config import get_settings
+from fightdb.config import OPENROUTER_DECISIONS_URL, get_settings
 
 _RETRY = retry(
     reraise=True,
@@ -146,3 +147,54 @@ def github_file_json(client: httpx.Client, repo: str, path: str, token: str) -> 
     )
     resp.raise_for_status()
     return resp.json()
+
+
+class DecisionsError(RuntimeError):
+    """OpenRouter refused a decisions request (after retries, for rate limits and outages)."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(f"HTTP {status}: {message}")
+        self.status = status
+
+
+# Rate limits and provider outages are worth waiting out; anything else (a bad key, a malformed
+# request, no credit) fails at once.
+_DECISIONS_RETRY_STATUSES = {429, 500, 502, 503, 504, 524, 529}
+
+
+def openrouter_decision(
+    client: httpx.Client,
+    api_key: str,
+    body: dict[str, Any],
+    *,
+    url: str | None = None,
+    max_retries: int = 5,
+    backoff_s: float = 2.0,
+) -> dict[str, Any]:
+    """POST one request to OpenRouter's decisions endpoint and return the parsed answer.
+
+    The key goes in a header only, never in a URL or an error message.
+    """
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "X-Title": "fight-analyser",
+    }
+    for attempt in range(max_retries + 1):
+        try:
+            resp = client.post(url or OPENROUTER_DECISIONS_URL, json=body, headers=headers)
+        except httpx.TransportError as exc:
+            if attempt == max_retries:
+                raise DecisionsError(0, type(exc).__name__) from None
+            time.sleep(backoff_s * 2**attempt)
+            continue
+        if resp.status_code == 200:
+            return dict(resp.json())
+        try:
+            message = str(resp.json().get("error", {}).get("message", resp.text))
+        except ValueError:
+            message = resp.text
+        if resp.status_code not in _DECISIONS_RETRY_STATUSES or attempt == max_retries:
+            raise DecisionsError(resp.status_code, message[:300])
+        time.sleep(backoff_s * 2**attempt)
+    raise AssertionError("unreachable")
