@@ -19,6 +19,7 @@ GRECO_FILES = (
     "ufc_fighter_tott.csv",
 )
 ESPN_SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/mma/ufc/scoreboard"
+OPENROUTER_DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
 
 
 class Settings(BaseSettings):
@@ -33,6 +34,10 @@ class Settings(BaseSettings):
     picks_path: Path = Path("data/picks.sqlite")
 
     odds_api_key: str = ""
+    # Decision-model predictions (fightdb.decisions). Blank: the daily refresh skips them.
+    openrouter_api_key: str = ""
+    # USD cap on decision-model requests per refresh run (upcoming cards only).
+    decisions_refresh_budget: float = 0.25
 
     history_source: Literal["fight_canon", "greco"] = "fight_canon"
     history_stale_days: int = 7

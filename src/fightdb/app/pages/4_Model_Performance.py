@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import streamlit as st
 
-from fightdb.app import card_view, components, data, explain, past_cards
+from fightdb.app import card_view, components, data, decision_models_view, explain, past_cards
 from fightdb.models import outcome
 
 components.page("Model Performance")
@@ -283,6 +283,8 @@ if known.any():
         f"Who wins **and** how: the model's most likely of the six endings happened in "
         f"{exact:.1%} of fights (always guessing the most common ending would get {common:.1%})."
     )
+
+decision_models_view.render_eval()
 
 st.subheader("More detail")
 with st.expander("Which inputs matter"):

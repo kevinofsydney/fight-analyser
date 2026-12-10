@@ -1,0 +1,10 @@
+{
+  "id": "dec-test-2",
+  "model": "openai/gpt-6-luna-decisions-20261101",
+  "answers": {
+    "winner": {"type": "refusal", "reason": "Cannot predict sporting outcomes."},
+    "method": {"type": "refusal", "reason": "Cannot predict sporting outcomes."},
+    "round": {"type": "refusal", "reason": "Cannot predict sporting outcomes."}
+  },
+  "usage": {"input_tokens": 2200, "output_tokens": 20, "cost": 0.00022}
+}

@@ -183,4 +183,31 @@ CREATE TABLE IF NOT EXISTS model_evals (
     PRIMARY KEY (model_name, test_year)
 );
 
+-- Decision models' answers (fightdb.decisions, task M25): who wins, how and when, asked of each
+-- model through OpenRouter in three variants. Kept across refreshes; never rebuilt. Probabilities
+-- are the model's own (normalised), before any overconfidence correction.
+CREATE TABLE IF NOT EXISTS decision_predictions (
+    bout_id          VARCHAR NOT NULL,       -- the bout as stored when asked (an ESPN ID if upcoming)
+    model            VARCHAR NOT NULL,       -- OpenRouter model ID, e.g. 'typesafe/jev-1.14'
+    variant          VARCHAR NOT NULL,       -- 'anon' | 'named' | 'names_only'
+    event_date       DATE NOT NULL,
+    fighter_a_id     VARCHAR NOT NULL,       -- the fighter shown to the model as A
+    fighter_b_id     VARCHAR NOT NULL,
+    fighter_a_name   VARCHAR,
+    fighter_b_name   VARCHAR,
+    scheduled_rounds INTEGER NOT NULL,
+    p_a              DOUBLE,                 -- chance A wins; NULL if the model refused
+    method_probs     VARCHAR,                -- JSON {a_ko_tko, a_sub, a_dec, b_ko_tko, b_sub, b_dec}
+    round_probs      VARCHAR,                -- JSON {r1, ..., rN, decision}
+    market_p_a       DOUBLE,                 -- bookmakers' chance for A when asked, if known
+    model_p_a        DOUBLE,                 -- fight-analyser's win model for A when asked
+    input_tokens     INTEGER,
+    cost             DOUBLE,                 -- USD, OpenRouter's usage.cost
+    served_model     VARCHAR,                -- the dated model version that answered
+    prompt_version   VARCHAR NOT NULL,
+    origin           VARCHAR NOT NULL,       -- 'refresh' | 'backfill' | 'import'
+    predicted_at     TIMESTAMP NOT NULL,     -- UTC
+    PRIMARY KEY (bout_id, model, variant)
+);
+
 INSERT OR IGNORE INTO schema_version (version) VALUES (1);

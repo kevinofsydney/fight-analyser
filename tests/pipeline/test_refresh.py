@@ -337,3 +337,55 @@ def test_optional_upcoming_odds_refresh_and_failure_retains_last_prices(settings
         assert [price for _, price in history] == [1.7, 2.2, 1.5, 2.6]
     finally:
         con.close()
+
+
+def test_refresh_asks_decision_models_about_the_next_cards(settings):
+    answer = json.loads((FIXTURES / "openrouter" / "decision.json").read_text(encoding="utf-8"))
+    bodies = []
+
+    def decide(body):
+        bodies.append(body)
+        return answer
+
+    keyed = settings.model_copy(update={"openrouter_api_key": "test-key"})
+    run = lambda: run_refresh(  # noqa: E731
+        keyed,
+        kind="backfill",
+        file=FIXTURES / "canon_mini.db",
+        client=_no_network(),
+        fetch_upcoming=_upcoming(),
+        today=TODAY,
+        train_models=False,
+        decide=decide,
+    )
+    report = run()
+    stored = report["counts"]["decision_predictions"]
+    assert stored > 0 and stored == len(bodies) and stored % 9 == 0
+    assert report["counts"]["decision_cost_usd"] > 0
+    # Asked once: the next refresh finds nothing new to ask.
+    assert run()["counts"]["decision_predictions"] == 0
+    con = duckdb.connect(str(settings.db_path), read_only=True)
+    try:
+        latest = con.execute(
+            "SELECT max(event_date), min(origin) FROM decision_predictions"
+        ).fetchone()
+    finally:
+        con.close()
+    assert latest[0] <= date(2026, 11, 12) and latest[1] == "refresh"
+
+
+def test_refresh_without_a_key_asks_nothing(settings):
+    def decide(body):
+        raise AssertionError("no key, no requests")
+
+    report = run_refresh(
+        settings,
+        kind="backfill",
+        file=FIXTURES / "canon_mini.db",
+        client=_no_network(),
+        fetch_upcoming=_upcoming(),
+        today=TODAY,
+        train_models=False,
+        decide=decide,
+    )
+    assert "decision_predictions" not in report["counts"]

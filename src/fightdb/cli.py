@@ -23,9 +23,14 @@ app = typer.Typer(
 db_app = typer.Typer(help="Database utilities.", no_args_is_help=True)
 hyp_app = typer.Typer(help="Run saved hypotheses.", no_args_is_help=True)
 model_app = typer.Typer(help="Outcome models.", no_args_is_help=True)
+dec_app = typer.Typer(
+    help="Decision-model predictions through OpenRouter (needs OPENROUTER_API_KEY).",
+    no_args_is_help=True,
+)
 app.add_typer(db_app, name="db")
 app.add_typer(hyp_app, name="hypothesis")
 app.add_typer(model_app, name="model")
+app.add_typer(dec_app, name="decisions")
 
 
 @app.callback()
@@ -192,6 +197,148 @@ def model_eval() -> None:
                FROM model_evals ORDER BY model_name DESC, test_year"""
         ).df()
     typer.echo(df.to_string(index=False))
+
+
+def _decision_call(api_key: str):  # type: ignore[no-untyped-def]
+    from fightdb.sources import http
+
+    client = http.make_client(timeout=60.0)
+    return client, lambda body: http.openrouter_decision(client, api_key, body)
+
+
+def _require_key() -> str:
+    key = get_settings().openrouter_api_key
+    if not key:
+        typer.echo("Set OPENROUTER_API_KEY in .env first.", err=True)
+        raise typer.Exit(2)
+    return key
+
+
+@dec_app.command("predict")
+def decisions_predict(
+    budget: Annotated[
+        float | None, typer.Option(help="USD cap (default: DECISIONS_REFRESH_BUDGET)")
+    ] = None,
+    days: Annotated[int, typer.Option(help="Cards up to this many days ahead")] = 14,
+) -> None:
+    """Ask the decision models about upcoming bouts not asked yet (what the refresh does)."""
+    from datetime import UTC, datetime
+
+    from fightdb.db.conn import open_db
+    from fightdb.decisions import predict
+
+    s = get_settings()
+    client, call = _decision_call(_require_key())
+    try:
+        with open_db(s.db_path) as con:
+            res = predict.predict_upcoming(
+                con,
+                call,
+                s.decisions_refresh_budget if budget is None else budget,
+                datetime.now(UTC).date(),
+                days,
+            )
+    finally:
+        client.close()
+    _print({**res.as_counts(), "errors": res.errors[:10]})
+
+
+@dec_app.command("backfill")
+def decisions_backfill(
+    budget: Annotated[float, typer.Option(help="USD cap for this run (required)")],
+    date_from: Annotated[str, typer.Option("--from", help="First event date, YYYY-MM-DD")],
+    date_to: Annotated[
+        str | None, typer.Option("--to", help="Last event date (default: today)")
+    ] = None,
+    model: Annotated[
+        list[str] | None, typer.Option(help="OpenRouter model ID (repeatable; default: all)")
+    ] = None,
+    variant: Annotated[
+        list[str] | None, typer.Option(help="anon | named | names_only (default: all)")
+    ] = None,
+    limit: Annotated[int | None, typer.Option(help="At most this many bouts")] = None,
+    yes: Annotated[bool, typer.Option("--yes", help="Don't ask before spending")] = False,
+) -> None:
+    """Ask the decision models about finished bouts. Opt-in and paid: never run it in CI.
+
+    A full history is about 7,000 bouts x 3 models x 3 variants, roughly $8.
+    """
+    from datetime import date
+
+    from fightdb.db.conn import open_db
+    from fightdb.decisions import predict, prompt
+
+    models = model or list(prompt.MODELS)
+    variants = variant or list(prompt.VARIANTS)
+    bad = [m for m in models if m not in prompt.MODELS] + [
+        v for v in variants if v not in prompt.VARIANTS
+    ]
+    if bad:
+        raise typer.BadParameter(f"unknown: {', '.join(bad)}")
+    s = get_settings()
+    key = _require_key()
+    with open_db(s.db_path) as con:
+        pairs = predict.load_pairs(
+            con,
+            "completed",
+            date.fromisoformat(date_from),
+            date.fromisoformat(date_to) if date_to else date.today(),
+        )
+        pairs = pairs[:limit] if limit else pairs
+        jobs = predict.plan(con, pairs, models, variants)
+        if not jobs:
+            typer.echo("Nothing to ask: every bout in range is already answered.")
+            return
+        keys = prompt.stat_keys({r[0] for r in con.execute("DESCRIBE bout_sides").fetchall()})
+        estimate = sum(predict.estimate_cost(j, keys) for j in jobs) / predict.ESTIMATE_MARGIN
+        typer.echo(
+            f"{len(jobs)} requests on {len(pairs)} bouts, about ${estimate:.2f} "
+            f"(cap ${budget:.2f})."
+        )
+        if not yes and not typer.confirm("Spend it?"):
+            raise typer.Exit(1)
+        client, call = _decision_call(key)
+
+        def progress(r: predict.RunResult) -> None:
+            if r.asked % 200 < 4:
+                typer.echo(f"  {r.asked}/{len(jobs)}  ${r.spent:.4f}", err=True)
+
+        try:
+            res = predict.run(con, jobs, call, budget, origin="backfill", progress=progress)
+        finally:
+            client.close()
+    _print({**res.as_counts(), "errors": res.errors[:10]})
+
+
+@dec_app.command("import")
+def decisions_import(
+    files: Annotated[list[Path], typer.Argument(help="fight-decisions-lab *.jsonl files")],
+) -> None:
+    """Load answers already paid for in the fight-decisions-lab backtest (no requests)."""
+    from fightdb.db.conn import open_db
+    from fightdb.decisions import predict
+
+    with open_db(get_settings().db_path) as con:
+        _print(predict.import_lab_runs(con, files))
+
+
+@dec_app.command("eval")
+def decisions_eval() -> None:
+    """Accuracy, log loss and AUC per model and variant, against the closing line and our win
+    model on the same bouts."""
+    import pandas as pd
+
+    from fightdb.db.conn import open_db
+    from fightdb.decisions import evaluate
+
+    with open_db(get_settings().db_path, read_only=True) as con:
+        table = evaluate.summary(evaluate.scored(con))
+    if table.empty:
+        typer.echo("No scored decision-model answers yet.")
+        return
+    with pd.option_context("display.width", 200, "display.max_columns", 30):
+        typer.echo(table.round(3).to_string(index=False))
+    typer.echo("\n" + evaluate.MEMORY_NOTE)
 
 
 @app.command()

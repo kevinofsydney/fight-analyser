@@ -22,6 +22,7 @@ from fightdb.app import (
     bet_recs,
     components,
     data,
+    decision_models_view,
     expert_picks_view,
     explain,
     fight_projection,
@@ -359,6 +360,14 @@ if a.status == "completed":
                     f"({float(outcomes.loc[outcomes['key'] == actual, 'p'].iloc[0]):.0%})."
                 )
 
+
+# --- Decision models (hidden until some have been asked about this bout) ----------------------
+decision_models_view.render_bout(
+    str(bout_id),
+    (str(a.fighter_id), str(b.fighter_id)),
+    (str(a.fighter_name), str(b.fighter_name)),
+    pd.Timestamp(a.event_date).date(),
+)
 
 # --- Expert picks (owner only; hidden unless configured) ---------------------------------------
 expert_picks_view.render(

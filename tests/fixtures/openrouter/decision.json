@@ -1,0 +1,21 @@
+{
+  "id": "dec-test-1",
+  "model": "typesafe/jev-1.14-20261014",
+  "provider": "TypeSafe",
+  "answers": {
+    "winner": {"type": "choice", "choice": "A", "probabilities": {"A": 0.62, "B": 0.38}, "confidence": 0.24},
+    "method": {
+      "type": "choice",
+      "choice": "a_sub",
+      "probabilities": {"a_ko_tko": 0.12, "a_sub": 0.31, "a_dec": 0.13, "b_ko_tko": 0.11, "b_sub": 0.25, "b_dec": 0.08},
+      "confidence": 0.17
+    },
+    "round": {
+      "type": "choice",
+      "choice": "r1",
+      "probabilities": {"r1": 0.38, "r2": 0.29, "r3": 0.14, "decision": 0.19},
+      "confidence": 0.17
+    }
+  },
+  "usage": {"input_tokens": 2115, "output_tokens": 146, "cost": 8.883e-05, "is_byok": false}
+}

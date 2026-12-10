@@ -115,3 +115,33 @@ def test_github_auth_failure_is_not_retried():
     with _client(handler) as c, pytest.raises(httpx.HTTPStatusError):
         http.github_dir_names(c, "owner/private", "events", "bad")
     assert len(calls) == 1
+
+
+def test_openrouter_decision_retries_rate_limits_and_hides_the_key():
+    calls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req)
+        if len(calls) == 1:
+            return httpx.Response(429, json={"error": {"message": "slow down"}})
+        return httpx.Response(200, json={"answers": {}, "usage": {"cost": 0.0001}})
+
+    with _client(handler) as c:
+        out = http.openrouter_decision(c, "sk-or-secret", {"model": "m"}, backoff_s=0)
+    assert out["usage"]["cost"] == 0.0001 and len(calls) == 2
+    assert calls[0].headers["Authorization"] == "Bearer sk-or-secret"
+    assert "secret" not in str(calls[0].url)
+    assert json.loads(calls[0].content) == {"model": "m"}
+
+
+def test_openrouter_decision_fails_at_once_on_a_bad_request():
+    calls = []
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        calls.append(req)
+        return httpx.Response(401, json={"error": {"message": "No auth credentials found"}})
+
+    with _client(handler) as c, pytest.raises(http.DecisionsError) as err:
+        http.openrouter_decision(c, "sk-or-secret", {"model": "m"}, backoff_s=0)
+    assert err.value.status == 401 and len(calls) == 1
+    assert "secret" not in str(err.value)
