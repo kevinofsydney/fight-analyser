@@ -102,7 +102,7 @@ pillow==13.0.0
     # via streamlit
 protobuf==7.36.2
     # via streamlit
-pyarrow==26.0.0
+pyarrow==26.0.1
     # via
     #   fightdb
     #   streamlit
